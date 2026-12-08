@@ -192,6 +192,63 @@ for doc in *.docx; do
     check "$doc byte for byte" cmp -s "$doc" "$ROOT/$doc"
 done
 
+# --------------------------------------------------------------------------
+# A drive that cannot be written to
+#
+# The failure this guards against, reported from a real drive:
+#
+#     == Fetching
+#     error: cannot open '.git/FETCH_HEAD': Permission denied
+#     !! Could not reach GitHub. Is this machine online?
+#
+# The machine was online.  Git writes FETCH_HEAD before anything else, so a
+# drive that is read-only to this user fails at the fetch, and the script
+# blamed the network -- sending you off to check your wifi when the answer
+# was to press RESET on the Pico, or to mount the drive as yourself.
+#
+# Root ignores file permissions, so this has to run as somebody else.
+# --------------------------------------------------------------------------
+if command -v setpriv >/dev/null 2>&1 && [ "$(id -u)" = "0" ]; then
+    git clone --quiet "$WORK/origin.git" "$WORK/readonly" 2>/dev/null
+    cp "$ROOT/update.sh" "$WORK/readonly/update.sh"
+    chmod -R a-w "$WORK/readonly"
+    # ...but it still has to be reachable: mktemp -d is private to its owner,
+    # so without this the other user cannot even cd into the drive.
+    chmod a+rx "$WORK" "$WORK/readonly"
+
+    # git refuses a repository owned by another user, which is an artefact of
+    # testing this as somebody else -- on a real drive you own it.
+    said="$(cd "$WORK/readonly" && setpriv --reuid=65534 --regid=65534 --clear-groups \
+        env TMPDIR=/tmp GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory \
+            GIT_CONFIG_VALUE_0='*' \
+        bash update.sh --branch "$BRANCH" 2>&1 || true)"
+
+    case "$said" in
+        *"read-only from here"*) printf 'PASS %s\n' "a read-only drive is named as such" ;;
+        *) printf 'FAIL %s\n' "a read-only drive is named as such"
+           printf '     said: %s\n' "$(printf '%s' "$said" | tr '\n' ' ' | cut -c1-160)"
+           FAILED=$((FAILED + 1)) ;;
+    esac
+
+    case "$said" in
+        *"Is this machine online"*)
+            printf 'FAIL %s\n' "and the network is not blamed for it"
+            FAILED=$((FAILED + 1)) ;;
+        *) printf 'PASS %s\n' "and the network is not blamed for it" ;;
+    esac
+
+    case "$said" in
+        *RESET*) printf 'PASS %s\n' "and it says what to actually do" ;;
+        *) printf 'FAIL %s\n' "and it says what to actually do"; FAILED=$((FAILED + 1)) ;;
+    esac
+
+    chmod -R u+w "$WORK/readonly"
+else
+    printf 'SKIP %s (needs setpriv and root to drop to)\n' "the read-only drive checks"
+fi
+
+cd "$WORK/drive"
+
 # A checkout that converts nothing must come out the same way.
 git clone --quiet -c core.autocrlf=false "$WORK/origin.git" "$WORK/plain"
 cd "$WORK/plain"
