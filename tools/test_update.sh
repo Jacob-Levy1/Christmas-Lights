@@ -193,6 +193,104 @@ for doc in *.docx; do
 done
 
 # --------------------------------------------------------------------------
+# The from-scratch bootstrap in the README
+#
+# Taken out of README.md and run, rather than copied here, so the two
+# cannot drift: a command in a README that nobody runs stops being true.
+# The mount is the one part that cannot be exercised -- there is no D: and
+# no drvfs here -- so that line alone is swapped for `true`.
+# --------------------------------------------------------------------------
+BOOTSTRAP="$(awk '/^<!-- bootstrap:/{found=1; next} found && /^```sh$/{inblock=1; next} inblock && /^```$/{exit} inblock' "$ROOT/README.md")"
+
+if [ -z "$BOOTSTRAP" ]; then
+    printf 'FAIL %s\n' "the README still has a bootstrap command to run"
+    FAILED=$((FAILED + 1))
+else
+    printf 'PASS %s\n' "the README still has a bootstrap command to run"
+    mkdir -p "$WORK/fresh"
+    # a drive as CircuitPython and Windows leave it: never empty, which is
+    # the whole reason the command cannot simply `git clone` into it
+    printf 'Adafruit CircuitPython 10.3.1\n' > "$WORK/fresh/boot_out.txt"
+    mkdir -p "$WORK/fresh/System Volume Information"
+
+    recipe="$(printf '%s\n' "$BOOTSTRAP" \
+        | sed "s|^sudo mkdir .*|true \\\\|" \
+        | sed "s|https://github.com/Jacob-Levy1/Christmas-Lights.git|file://$WORK/origin.git|" \
+        | sed "s|/tmp/tree-clone|$WORK/tree-clone|g" \
+        | sed "s|/mnt/d|$WORK/fresh|g" \
+        | sed "s|checkout -f main|checkout -f $BRANCH|")"
+
+    bootstrap_said="$(bash -c "$recipe" 2>&1 || echo "BOOTSTRAP-FAILED")"
+    case "$bootstrap_said" in
+        *BOOTSTRAP-FAILED*)
+            printf 'FAIL %s\n' "the bootstrap command runs"
+            printf '     said: %s\n' "$(printf '%s' "$bootstrap_said" | tr '\n' ' ' | cut -c1-160)"
+            FAILED=$((FAILED + 1)) ;;
+        *) printf 'PASS %s\n' "the bootstrap command runs" ;;
+    esac
+
+    check "it puts the firmware on the drive" test -f "$WORK/fresh/code.py"
+    check "and the built page" test -f "$WORK/fresh/www/index.html.gz"
+    check "and the driver" test -f "$WORK/fresh/lib/neopixel.mpy"
+    check "and update.sh, for next time" test -f "$WORK/fresh/update.sh"
+    checkn "but not the web app's sources" test -d "$WORK/fresh/src"
+    checkn "nor the tools" test -d "$WORK/fresh/tools"
+    checkn "nor the README" test -f "$WORK/fresh/README.md"
+    check "it leaves the board's own files alone" test -f "$WORK/fresh/boot_out.txt"
+    check "and Windows'" test -d "$WORK/fresh/System Volume Information"
+
+    # The point of the exercise: a drive nobody has touched must not look
+    # edited, or update.sh refuses to run on it.
+    check "the drive is clean straight after" \
+        sh -c 'cd "$1" && [ -z "$(git status --porcelain --untracked-files=no)" ]' _ "$WORK/fresh"
+    check "and update.sh will run there" \
+        sh -c 'cd "$1" && bash update.sh --help >/dev/null' _ "$WORK/fresh"
+fi
+
+cd "$WORK/drive"
+
+# --------------------------------------------------------------------------
+# A checkout carrying a Windows worktree path
+#
+# Git for Windows can leave core.worktree = D:/ in .git/config.  No other
+# git can chdir there, so every command on the drive fails with
+#
+#     fatal: cannot chdir to 'D:/': No such file or directory
+#
+# and update.sh, which only asked whether git succeeded, called the drive
+# "not a git repository" -- true of nothing, and no help at all.
+# --------------------------------------------------------------------------
+git clone --quiet "$WORK/origin.git" "$WORK/wintree" 2>/dev/null
+cp "$ROOT/update.sh" "$WORK/wintree/update.sh"
+git -C "$WORK/wintree" config core.worktree 'D:/'
+said="$(cd "$WORK/wintree" && bash update.sh --branch "$BRANCH" 2>&1 || true)"
+
+case "$said" in
+    *core.worktree*) printf 'PASS %s\n' "a Windows worktree path is named" ;;
+    *) printf 'FAIL %s\n' "a Windows worktree path is named"
+       printf '     said: %s\n' "$(printf '%s' "$said" | tr '\n' ' ' | cut -c1-140)"
+       FAILED=$((FAILED + 1)) ;;
+esac
+case "$said" in
+    *"cannot chdir"*) printf 'PASS %s\n' "and git's own words are kept" ;;
+    *) printf 'FAIL %s\n' "and git's own words are kept"; FAILED=$((FAILED + 1)) ;;
+esac
+case "$said" in
+    *"is not a git repository"*)
+        printf 'FAIL %s\n' "and it is not called a non-repository"
+        FAILED=$((FAILED + 1)) ;;
+    *) printf 'PASS %s\n' "and it is not called a non-repository" ;;
+esac
+
+# The cure the message gives has to be one that actually works: a plain
+# `git config --unset` cannot run, because git will not start.
+( cd "$WORK/wintree" && git --work-tree=. config --unset core.worktree ) 2>/dev/null
+check "and the cure it names works" \
+    sh -c 'cd "$1" && git rev-parse --git-dir >/dev/null' _ "$WORK/wintree"
+
+cd "$WORK/drive"
+
+# --------------------------------------------------------------------------
 # A drive that cannot be written to
 #
 # The failure this guards against, reported from a real drive:
@@ -237,9 +335,17 @@ if command -v setpriv >/dev/null 2>&1 && [ "$(id -u)" = "0" ]; then
         *) printf 'PASS %s\n' "and the network is not blamed for it" ;;
     esac
 
+    # The cure has to be the one that works on this hardware: a Pico has no
+    # reset button, and the strip's own 5 V supply can keep the board alive
+    # with the USB lead out, so "unplug it" alone is not enough.
     case "$said" in
-        *RESET*) printf 'PASS %s\n' "and it says what to actually do" ;;
-        *) printf 'FAIL %s\n' "and it says what to actually do"; FAILED=$((FAILED + 1)) ;;
+        *"into the computer first"*)
+            printf 'PASS %s\n' "and it says what actually works" ;;
+        *) printf 'FAIL %s\n' "and it says what actually works"; FAILED=$((FAILED + 1)) ;;
+    esac
+    case "$said" in
+        *"reset button"*) printf 'PASS %s\n' "and does not invent a reset button" ;;
+        *) printf 'FAIL %s\n' "and does not invent a reset button"; FAILED=$((FAILED + 1)) ;;
     esac
 
     chmod -R u+w "$WORK/readonly"

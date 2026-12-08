@@ -51,11 +51,67 @@ CIRCUITPY is a FAT volume and cannot record the executable bit.
 in one go:
 
 ```sh
-git fetch origin && git show origin/main:update.sh > update.sh && bash update.sh
+git fetch origin && git show origin/main:update.sh > update.sh.new \
+  && mv update.sh.new update.sh && bash update.sh
 ```
+
+(The detour through `update.sh.new` is not fussiness. A shell truncates
+the file on the right of `>` *before* running the command on the left, so
+writing straight to `update.sh` empties it the moment anything goes
+wrong — leaving you with no updater at all, at exactly the moment you
+needed one.)
 
 On Windows, run that in Git Bash; it brings `update.bat` down with
 everything else, and from then on you can just double-click it.
+
+### From nothing at all
+
+After reflashing CircuitPython the drive is bare: no `update.sh` on it to
+run, and nothing to fetch with. One command, pasted into WSL, mounts the
+drive and puts the tree on it from scratch:
+
+<!-- bootstrap: tools/test_update.sh runs this very block, so keep it runnable -->
+```sh
+sudo mkdir -p /mnt/d && { mountpoint -q /mnt/d || sudo mount -t drvfs D: /mnt/d -o metadata,uid=$(id -u),gid=$(id -g); } \
+  && rm -rf /tmp/tree-clone \
+  && git clone --no-checkout --depth 1 https://github.com/Jacob-Levy1/Christmas-Lights.git /tmp/tree-clone \
+  && rm -rf /mnt/d/.git && mv /tmp/tree-clone/.git /mnt/d/ && rm -rf /tmp/tree-clone \
+  && cd /mnt/d \
+  && git config core.fileMode false \
+  && git sparse-checkout set --no-cone '/*' '!/src/' '!/tools/' '!/README.md' '!*.docx' \
+  && git checkout -f main \
+  && git status --short && echo "drive ready"
+```
+
+It leaves you standing on the drive, with a clean checkout, ready for
+`bash update.sh` from then on. Change `D:` and `/mnt/d` if your drive took
+another letter. It deletes any `.git` already on the drive — that is what
+“from scratch” means, and nothing of yours lives there.
+
+Why it is shaped that way, line by line:
+
+* **The clone goes somewhere else first.** `git clone` refuses a directory
+  that is not empty, and CIRCUITPY never is: the board writes `boot_out.txt`
+  the moment it starts, and Windows adds `System Volume Information`. So the
+  history is cloned to `/tmp`, its `.git` is moved onto the drive, and the
+  checkout happens over whatever is already sitting there.
+* **`--depth 1`** keeps the history out. The whole past of this repository
+  is about 1.4 MB of `.git`, which is four times the files themselves and
+  more than the board can spare; one commit's worth is about 400 KB.
+  Updates still work — `update.sh` fetches and resets as usual, and the
+  drive stays shallow.
+* **`sparse-checkout`** leaves off what the board has no use for: `src/`
+  (the web app's sources — the board serves only the built `www/`
+  bundle), `tools/` (the simulator and the test suites), this README, and
+  the guest card. That halves what lands on the drive, and the excluded
+  paths stay excluded through every later update.
+* **`core.fileMode false`** because FAT cannot record the executable bit,
+  so without it git reports files as modified that nobody has touched.
+
+Everything the board actually runs is still there: `code.py`, the rest of
+the firmware, `lib/`, the built page, and `update.sh` itself. If you want
+the full repository — to change the web app, or run the tests — clone it
+somewhere on your own disk and work there, not on the drive.
 
 ### From WSL
 
@@ -121,9 +177,16 @@ cover almost every case:
 both write to it, so whoever has it at boot keeps it. `boot.py` hands it to
 the computer when it sees a USB host, but that decision is made *at boot* —
 so a tree that was running on a battery or a charger and then got plugged
-into the computer without being reset still holds the filesystem, and the
-computer only gets to read it. Press **RESET** on the Pico, or unplug it
-and plug it in again, and run the update again.
+into the computer afterwards still holds the filesystem, and the computer
+only gets to read it.
+
+The cure is to make it boot again with the computer attached, and that is
+fiddlier than it sounds. **A Pico has no reset button** — only BOOTSEL —
+and pulling the USB lead may not power it down either, because the strip
+runs from its own 5 V supply with its ground tied to the Pico's, which can
+keep the board alive on its own. So take *both* away: USB out, strip supply
+off, wait for the lights to die, then plug the USB into the computer first,
+before any other power. The drive should now be writable.
 
 **In WSL, the drive is mounted by root.** Mount it as yourself instead:
 
@@ -136,6 +199,30 @@ options for you.
 
 The third possibility is simply that the volume is write-protected by the
 operating system, which the script also says.
+
+### “cannot chdir to 'D:/'”, or “not a git repository”
+
+A checkout made by **Git for Windows** can carry a Windows worktree path
+in `.git/config`. No other git can follow it, so the same drive that works
+from Git Bash fails from WSL or Linux with:
+
+```
+fatal: cannot chdir to 'D:/': No such file or directory
+```
+
+Every git command on the drive fails that way, `update.sh` included — and
+because its check only asked whether git *succeeded*, it used to report
+the far less helpful “not a git repository”. Clear the setting:
+
+```sh
+cd /mnt/d && git --work-tree=. config --unset core.worktree
+```
+
+Nothing on the drive changes: the checkout *is* the drive, which is where
+git looks when nothing tells it otherwise. Note that a plain `git config
+--unset core.worktree` will not work — git cannot start at all until the
+setting is gone, and `--work-tree` is what lets it run long enough to
+remove it.
 
 ### The drive's own files
 

@@ -52,7 +52,35 @@ cd "$REPO"
 
 # --------------------------------------------------------------- checks ---
 command -v git >/dev/null 2>&1 || die "git is not installed, or not on the PATH."
-git rev-parse --git-dir >/dev/null 2>&1 || die "$REPO is not a git repository."
+# Keep git's own words here too.  A checkout made by Git for Windows can
+# carry a Windows worktree path, which no other git can follow -- and
+# swallowing the error turns "cannot chdir to 'D:/'" into the much less
+# helpful "not a git repository".
+if ! git_said="$(git rev-parse --git-dir 2>&1)"; then
+    case "$git_said" in
+        *"cannot chdir"*)
+            die "Git cannot use the checkout on this drive:
+
+   $git_said
+
+   That is a Windows path, which only Git for Windows understands, so a
+   checkout made there cannot be used from WSL or Linux.  Clear it:
+
+       cd \"$REPO\" && git --work-tree=. config --unset core.worktree
+
+   then run this again.  It changes nothing on the drive -- the checkout
+   is the drive itself, which is where git looks when nothing says
+   otherwise.  (Plain \`git config --unset\` will not do it: git cannot
+   start at all until the setting is gone, so the --work-tree is what
+   lets it run.)"
+            ;;
+        *)
+            die "$REPO is not a git repository.
+
+   $git_said"
+            ;;
+    esac
+fi
 [ -f code.py ] && [ -f boot.py ] || die "$REPO does not look like the tree's drive (no code.py)."
 
 say "Tree drive: $REPO"
@@ -78,11 +106,17 @@ if ! probe_write "$REPO" || ! probe_write "$(git rev-parse --git-dir)"; then
 
    This is not a problem with GitHub or with the update.  The usual causes:
 
-   * CircuitPython still has the flash.  If the tree was running on a
-     battery or a charger and you plugged it into the computer without
-     resetting it, the board keeps the filesystem and the computer only
-     gets to read it.  Press RESET on the Pico, or unplug it and plug it
-     in again, then run this again.
+   * CircuitPython still has the flash -- much the likeliest cause.  The
+     board decides who owns the filesystem when it boots: with a USB host
+     there it leaves it to the computer, and without one it keeps it.  So
+     a tree that booted on its own power and was plugged in afterwards is
+     read-only to you until it boots again.
+
+     A Pico has no reset button, and pulling the USB lead may not power it
+     down: the strip's 5 V supply is tied to the Pico's ground and can
+     keep it alive on its own.  So take *both* away -- USB out and the
+     strip's supply off -- wait for the lights to die, then plug the USB
+     into the computer first, before any other power.  Run this again.
 
    * In WSL, the drive is mounted by root.  Mount it as yourself:
          sudo mount -t drvfs D: /mnt/d -o metadata,uid=\$(id -u),gid=\$(id -g)
@@ -161,8 +195,9 @@ if ! fetch_said="$(git fetch --quiet origin "$BRANCH" 2>&1)"; then
 
 $fetch_said
 
-   Not a network problem.  See the causes listed above -- a RESET on the
-   Pico, or a WSL mount owned by root, covers almost every case."
+   Not a network problem.  See the causes listed above -- a full power
+   cycle of the board, or a WSL mount owned by root, covers almost every
+   case."
             ;;
         *)
             die "Could not reach GitHub.  Is this machine online?
