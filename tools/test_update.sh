@@ -181,6 +181,17 @@ check "update.sh works when run by its bare name" bash update.sh --help
 check "the built page survives as valid gzip" gzip -t www/index.html.gz
 check "byte for byte" cmp -s www/index.html.gz "$ROOT/www/index.html.gz"
 
+# The guest card is a .docx, which is a zip -- one CRLF rewrite anywhere in
+# it and Word will not open the file at all.  The same hazard as the gzipped
+# page, so the same check: it has to survive a checkout on a machine whose
+# git converts line endings.
+for doc in *.docx; do
+    [ -e "$doc" ] || continue
+    check "$doc survives as a valid zip" \
+        python3 -c 'import sys,zipfile; sys.exit(0 if zipfile.ZipFile(sys.argv[1]).testzip() is None else 1)' "$doc"
+    check "$doc byte for byte" cmp -s "$doc" "$ROOT/$doc"
+done
+
 # A checkout that converts nothing must come out the same way.
 git clone --quiet -c core.autocrlf=false "$WORK/origin.git" "$WORK/plain"
 cd "$WORK/plain"

@@ -21,6 +21,7 @@
 # bytecode: neither survives being treated as text, so say so rather than
 # leave it to a heuristic.
 *.gz      binary
+*.docx    binary
 *.mpy     binary
 *.png     binary
 *.jpg     binary
