@@ -38,7 +38,7 @@ const App = {
   buttonsWired: false,
   polling: false,
   live: false,
-  tab: 'play',
+  tab: 'idle',
 
   /* ───────────────────────── boot ───────────────────────── */
   async boot() {

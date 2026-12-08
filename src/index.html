@@ -25,59 +25,35 @@
 </div>
 
 <nav class="tabs" id="tabs">
-  <button data-tab="play" class="on">Play</button>
+  <button data-tab="idle" class="on">Patterns</button>
   <button data-tab="draw">Draw</button>
   <button data-tab="photo">Photo</button>
-  <button data-tab="idle">Patterns</button>
+  <button data-tab="play">Play</button>
   <button data-tab="admin">Admin</button>
 </nav>
 
 <main>
 
 <!-- ───────────────────────────── PLAY ───────────────────────────── -->
-<section id="tab-play" class="tab on">
-  <div class="games" id="gamePicker">
-    <button data-game="snake">🐍 Snake</button>
-    <button data-game="tetris">🧱 Rings</button>
-    <button data-game="dodger">☄️ Dodge</button>
-    <button data-game="simon">🔔 Simon</button>
-  </div>
 
-  <div class="row segmented" id="snakeDifficulty" hidden>
-    <button data-diff="gentle">Gentle</button>
-    <button data-diff="normal" class="on">Normal</button>
-    <button data-diff="hard">Hard</button>
-  </div>
-  <div class="hint" id="difficultyHint" hidden></div>
 
-  <div class="scorebar">
-    <span id="gameTitle">Pick a game</span>
-    <span class="score" id="gameScore"></span>
-  </div>
-  <div class="hint" id="gameHint">Games take over the tree while you play. Stop playing and the idle show comes back.</div>
-
-  <div class="pad" id="pad">
-    <button class="pad-up"    data-dir="up">▲<small>layer up</small></button>
-    <button class="pad-left"  data-dir="left">◀</button>
-    <button class="pad-mid"   data-dir="action">●</button>
-    <button class="pad-right" data-dir="right">▶</button>
-    <button class="pad-down"  data-dir="down">▼<small>layer down</small></button>
-  </div>
-
-  <div class="simon-pad" id="simonPad" hidden>
-    <button data-quad="0" style="--c:#ff3b3b">Front</button>
-    <button data-quad="1" style="--c:#3bd96b">Right</button>
-    <button data-quad="2" style="--c:#3b8cff">Back</button>
-    <button data-quad="3" style="--c:#ffcc33">Left</button>
-  </div>
-
+<!-- ───────────────────────────── DRAW ───────────────────────────── -->
+<section id="tab-idle" class="tab on">
+  <div class="hint">These run on the tree itself, so they keep going after you close this page.</div>
+  <div class="pattern-grid" id="patternGrid"></div>
+  <label class="slider">Speed <output id="idleSpeedOut"></output><input type="range" id="idleSpeed" min="5" max="300" value="100"></label>
+  <label class="slider">Brightness <output id="idleBrightnessOut"></output><input type="range" id="idleBrightness" min="1" max="100" value="45"></label>
+  <label class="field">Palette
+    <select id="idlePalette"></select>
+  </label>
+  <label class="check"><input type="checkbox" id="idleCycle"> Cycle through patterns</label>
+  <label class="slider">Cycle every <output id="idleCycleSecsOut"></output><input type="range" id="idleCycleSecs" min="10" max="600" step="10" value="90"></label>
   <div class="row">
-    <button id="gameStart" class="primary">Start</button>
-    <button id="gameStop">Stop</button>
+    <button id="idleApply" class="primary">Back to the idle show</button>
+    <button id="allOff">All off</button>
   </div>
 </section>
 
-<!-- ───────────────────────────── DRAW ───────────────────────────── -->
 <section id="tab-draw" class="tab">
   <div class="hint">This is your tree unwrapped: one square per light, the front of the tree down the middle, rows narrowing towards the top. Touch a square and exactly that light comes on.</div>
   <div class="gridwrap" id="paintWrap"><canvas id="paint" class="grid"></canvas></div>
@@ -124,23 +100,50 @@
 </section>
 
 <!-- ──────────────────────────── PATTERNS ────────────────────────── -->
-<section id="tab-idle" class="tab">
-  <div class="hint">These run on the tree itself, so they keep going after you close this page.</div>
-  <div class="pattern-grid" id="patternGrid"></div>
-  <label class="slider">Speed <output id="idleSpeedOut"></output><input type="range" id="idleSpeed" min="5" max="300" value="100"></label>
-  <label class="slider">Brightness <output id="idleBrightnessOut"></output><input type="range" id="idleBrightness" min="1" max="100" value="45"></label>
-  <label class="field">Palette
-    <select id="idlePalette"></select>
-  </label>
-  <label class="check"><input type="checkbox" id="idleCycle"> Cycle through patterns</label>
-  <label class="slider">Cycle every <output id="idleCycleSecsOut"></output><input type="range" id="idleCycleSecs" min="10" max="600" step="10" value="90"></label>
+
+
+<!-- ───────────────────────────── ADMIN ──────────────────────────── -->
+<section id="tab-play" class="tab">
+  <div class="games three" id="gamePicker">
+    <button data-game="snake">🐍 Snake</button>
+    <button data-game="dodger">☄️ Dodge</button>
+    <button data-game="simon">🔔 Simon</button>
+  </div>
+
+  <div class="row segmented" id="snakeDifficulty" hidden>
+    <button data-diff="gentle">Gentle</button>
+    <button data-diff="normal" class="on">Normal</button>
+    <button data-diff="hard">Hard</button>
+  </div>
+  <div class="hint" id="difficultyHint" hidden></div>
+
+  <div class="scorebar">
+    <span id="gameTitle">Pick a game</span>
+    <span class="score" id="gameScore"></span>
+  </div>
+  <div class="hint" id="gameHint">Games take over the tree while you play. Stop playing and the idle show comes back.</div>
+
+  <div class="pad" id="pad">
+    <button class="pad-up"    data-dir="up">▲<small>layer up</small></button>
+    <button class="pad-left"  data-dir="left">◀</button>
+    <button class="pad-mid"   data-dir="action">●</button>
+    <button class="pad-right" data-dir="right">▶</button>
+    <button class="pad-down"  data-dir="down">▼<small>layer down</small></button>
+  </div>
+
+  <div class="simon-pad" id="simonPad" hidden>
+    <button data-quad="0" style="--c:#ff3b3b">Front</button>
+    <button data-quad="1" style="--c:#3bd96b">Right</button>
+    <button data-quad="2" style="--c:#3b8cff">Back</button>
+    <button data-quad="3" style="--c:#ffcc33">Left</button>
+  </div>
+
   <div class="row">
-    <button id="idleApply" class="primary">Back to the idle show</button>
-    <button id="allOff">All off</button>
+    <button id="gameStart" class="primary">Start</button>
+    <button id="gameStop">Stop</button>
   </div>
 </section>
 
-<!-- ───────────────────────────── ADMIN ──────────────────────────── -->
 <section id="tab-admin" class="tab">
 
   <div id="adminLocked">

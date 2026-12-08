@@ -11,6 +11,7 @@ pixel writes, or config changes that fail to resize a buffer.
 
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,7 +89,8 @@ def main():
     check("a guest cannot reshape the tree",
           call("POST", "/api/config", {"turns": 20}).status[0] == 401,
           call("POST", "/api/config", {"turns": 20}).status)
-    check("and the tree is unchanged", firmware.geo.turns == 12, firmware.geo.turns)
+    check("and the tree is unchanged",
+          firmware.geo.turns == tree_module.DEFAULTS["turns"], firmware.geo.turns)
     check("a guest cannot run the test patterns",
           call("POST", "/api/test", {"kind": "front_line"}).status[0] == 401)
     check("a guest cannot restart the board",
@@ -751,9 +753,65 @@ def main():
             "wraps=%s self-kills=%s" % (survived_top, bit_itself),
         )
 
+    # An unknown level falls back to whatever the default is, rather than to a
+    # name written out here that can drift from tree.py.
     check("difficulty is rejected if unknown",
-          call("POST", "/api/config", {"snake_difficulty": "sideways"}).data["config"]["snake_difficulty"] == "normal")
+          call("POST", "/api/config", {"snake_difficulty": "sideways"})
+          .data["config"]["snake_difficulty"] == tree_module.DEFAULTS["snake_difficulty"])
     call("POST", "/api/config", {"snake_difficulty": "normal"})
+
+    # Snake's rules live twice: in tree.py for the board's own game, and in
+    # src/games.js for the one your phone plays.  They have to agree, or the
+    # same difficulty feels different depending on who is driving -- so read
+    # the browser's copy and compare it with ours.
+    games_js = open(os.path.join(ROOT, "src", "games.js")).read()
+    rules_js = games_js.split("const SNAKE_RULES", 1)[1].split("};", 1)[0]
+    web_rules = {}
+    for line in rules_js.splitlines():
+        line = line.strip()
+        if ":" not in line or "{" not in line:
+            continue
+        level, body = line.split(":", 1)
+        fields = {}
+        for part in body.strip().strip("{},").split(","):
+            if ":" in part:
+                key, value = part.split(":", 1)
+                fields[key.strip()] = value.strip()
+        if fields:
+            web_rules[level.strip()] = fields
+
+    check("the browser knows the same difficulties",
+          set(web_rules) == set(tree_module.SNAKE_DIFFICULTIES), sorted(web_rules))
+
+    for level, ours in sorted(tree_module.SNAKE_DIFFICULTIES.items()):
+        theirs = web_rules.get(level, {})
+        # tree.py counts seconds, games.js counts milliseconds.
+        same = (
+            theirs.get("wrap") == ("true" if ours["wrap"] else "false")
+            and theirs.get("selfCollide") == ("true" if ours["self_collide"] else "false")
+            and abs(int(theirs.get("start", -1)) / 1000.0 - ours["start"]) < 1e-9
+            and abs(int(theirs.get("fastest", -1)) / 1000.0 - ours["fastest"]) < 1e-9
+            and abs(int(theirs.get("step", -1)) / 1000.0 - ours["step"]) < 1e-9
+        )
+        check("board and browser agree on %s" % level, same,
+              "board=%s browser=%s" % (ours, theirs))
+
+    # The picker on the Play tab and the catalogue it dispatches to are two
+    # more lists that have to match.
+    html = open(os.path.join(ROOT, "src", "index.html")).read()
+    picker = html.split('id="gamePicker"', 1)[1].split("</div>", 1)[0]
+    offered = re.findall(r'data-game="([^"]+)"', picker)
+    catalogue = games_js.split("catalogue: {", 1)[1]
+    missing = [g for g in offered
+               if not re.search(r"\b%s:\s*\{" % re.escape(g), catalogue)]
+    check("every game on the picker exists", offered and not missing,
+          "picker=%s missing=%s" % (offered, missing))
+
+    # "Slow fun and easy": a six-loop tree gives you six rows, so a fast
+    # snake is unplayable rather than hard.
+    check("snake starts slow enough for a short tree",
+          all(v["start"] >= 0.3 for v in tree_module.SNAKE_DIFFICULTIES.values()),
+          {l: v["start"] for l, v in tree_module.SNAKE_DIFFICULTIES.items()})
 
     # the board's game picks the setting up when it starts
     firmware.mode = "idle"

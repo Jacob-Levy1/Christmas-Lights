@@ -36,7 +36,7 @@ DEFAULTS = {
     "order": "GRB",
     "brightness": 0.45,
     # --- tree shape -----------------------------------------------------
-    "turns": 12,  # how many times the strip goes around the tree
+    "turns": 6,  # how many times the strip goes around the tree
     "top_ratio": 0.18,  # top circumference as a fraction of the bottom
     # Pixels at the start of the strip that are not on the tree at all --
     # the lead-in from the controller.  They are always left dark.
@@ -68,7 +68,7 @@ DEFAULTS = {
     # How forgiving Snake is.  "gentle": the top and bottom wrap round and
     # the snake may cross itself.  "normal": they still wrap, but crossing
     # yourself ends the game.  "hard": the ends are walls, and it is quicker.
-    "snake_difficulty": "normal",
+    "snake_difficulty": "gentle",
     # --- optional physical buttons --------------------------------------
     # Each switch goes between its pin and ground; the internal pull-ups do
     # the rest.  Leave a pin blank to leave that button out.
@@ -155,9 +155,9 @@ def in_quiet_hours(minutes, start, end):
 #: into your own tail ends the game.  Speeds are the seconds between moves at
 #: the start and the fastest it will ever get.
 SNAKE_DIFFICULTIES = {
-    "gentle": {"wrap": True, "self_collide": False, "start": 0.42, "fastest": 0.18, "step": 0.010},
-    "normal": {"wrap": True, "self_collide": True, "start": 0.32, "fastest": 0.11, "step": 0.012},
-    "hard": {"wrap": False, "self_collide": True, "start": 0.24, "fastest": 0.08, "step": 0.014},
+    "gentle": {"wrap": True, "self_collide": False, "start": 0.56, "fastest": 0.30, "step": 0.008},
+    "normal": {"wrap": True, "self_collide": True, "start": 0.42, "fastest": 0.20, "step": 0.010},
+    "hard": {"wrap": False, "self_collide": True, "start": 0.30, "fastest": 0.13, "step": 0.012},
 }
 
 #: Settings a guest may change without logging in: the things you would
@@ -276,7 +276,7 @@ def sanitise(raw):
                 out[key] = "ring" if str(value) == "ring" else "spiral"
             elif key == "snake_difficulty":
                 wanted = str(value)
-                out[key] = wanted if wanted in SNAKE_DIFFICULTIES else "normal"
+                out[key] = wanted if wanted in SNAKE_DIFFICULTIES else DEFAULTS["snake_difficulty"]
             elif key == "wifi_mode":
                 out[key] = "sta" if str(value) == "sta" else "ap"
             else:

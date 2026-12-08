@@ -23,6 +23,8 @@ let fails = 0;
 function check(n, ok, d) { if (!ok) fails++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? '  [' + d + ']' : '')); }
 
 const GEOMETRIES = [
+  // The shape the board ships with: one 300-light reel, six loops.
+  ['the default tree',       { num_pixels: 300, turns: 6, loop_counts: [], start_offset: 0 }],
   ['whole strip',            { num_pixels: 300, turns: 12, loop_counts: [], start_offset: 0 }],
   ['spare tail',             { num_pixels: 600, turns: 3, loop_counts: [20, 17, 15], start_offset: 0 }],
   ['lead-in',                { num_pixels: 300, turns: 12, loop_counts: [], start_offset: 120 }],
@@ -126,7 +128,7 @@ const GEOMETRIES = [
   });
   await sleep(600);
   await page.click('#tabs button[data-tab="play"]');
-  for (const game of ['snake', 'tetris', 'dodger', 'simon']) {
+  for (const game of ['snake', 'dodger', 'simon']) {
     await page.click(`#gamePicker button[data-game="${game}"]`);
     await page.click('#gameStart');
     await sleep(900);
@@ -156,12 +158,28 @@ const GEOMETRIES = [
   // ---- drawing and photos are one square per light ----
   console.log('\n-- the drawing grid --');
   await page.evaluate(async () => {
-    await App.pushConfig({ num_pixels: 300, turns: 12, loop_counts: [], start_offset: 0 });
+    await App.pushConfig({ num_pixels: 300, turns: 6, loop_counts: [], start_offset: 0 });
     await App.refresh();
   });
   await sleep(500);
   await page.click('#tabs button[data-tab="draw"]');
   await sleep(500);
+
+  // How the tab looks the moment it opens.  This has to be read now: the
+  // aiming loop below scrolls the canvas around to put each target under
+  // the mouse, so by the end the view is wherever the last touch left it.
+  const opening = await page.evaluate(() => {
+    const wrap = document.getElementById('paintWrap');
+    const canvas = document.getElementById('paint');
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    return {
+      square: Math.round(Grid.cellSize(canvas) / ratio),
+      window: wrap.clientWidth,
+      scrollWidth: wrap.scrollWidth,
+      scrollLeft: wrap.scrollLeft,
+      readout: document.getElementById('zoomOut').textContent,
+    };
+  });
 
   const grid = await page.evaluate(() => {
     const seen = new Set();
@@ -220,24 +238,13 @@ const GEOMETRIES = [
   }
 
   // ---- the squares have to be big enough to actually hit ----
-  const view = await page.evaluate(() => {
-    const wrap = document.getElementById('paintWrap');
-    const canvas = document.getElementById('paint');
-    const ratio = Math.min(2, window.devicePixelRatio || 1);
-    return {
-      square: Math.round(Grid.cellSize(canvas) / ratio),
-      window: wrap.clientWidth,
-      scrollWidth: wrap.scrollWidth,
-      scrollLeft: wrap.scrollLeft,
-      readout: document.getElementById('zoomOut').textContent,
-    };
-  });
-  check('opens with squares big enough for a finger', view.square >= 20,
-    view.square + ' px a square');
-  check('and says how big they are', /px a light/.test(view.readout), view.readout);
+  check('opens with squares big enough for a finger', opening.square >= 20,
+    opening.square + ' px a square');
+  check('and says how big they are', /px a light/.test(opening.readout), opening.readout);
   check('zoomed in, the view starts on the front of the tree',
-    Math.abs((view.scrollLeft + view.window / 2) - view.scrollWidth / 2) < 16,
-    'centre at ' + Math.round(view.scrollLeft + view.window / 2) + ' of ' + view.scrollWidth);
+    Math.abs((opening.scrollLeft + opening.window / 2) - opening.scrollWidth / 2) < 16,
+    'centre at ' + Math.round(opening.scrollLeft + opening.window / 2)
+      + ' of ' + opening.scrollWidth);
 
   // a touch has to land on the right light at any zoom, not just the default
   for (const zoom of [100, 250, 600]) {

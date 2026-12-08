@@ -57,6 +57,34 @@ git fetch origin && git show origin/main:update.sh > update.sh && bash update.sh
 On Windows, run that in Git Bash; it brings `update.bat` down with
 everything else, and from then on you can just double-click it.
 
+### From WSL
+
+Windows drives are not always mounted inside WSL, and a removable one
+usually is not. `wsl-mount.sh` mounts it and puts you in it:
+
+```sh
+source wsl-mount.sh        # D: -> /mnt/d, then cd there
+source wsl-mount.sh e      # a different drive letter
+```
+
+**`source` it, do not run it.** A script you run gets its own shell, so its
+`cd` dies with it and you end up back where you started; `source` runs it in
+the shell you are sitting in. (`. wsl-mount.sh` is the same thing, shorter.)
+Run it the wrong way and it tells you so rather than leaving you puzzled.
+
+Mounting needs `sudo`, so it may ask for your password. Once you are on the
+drive, `bash update.sh` works as it does anywhere else.
+
+Chicken and egg: the script lives on the drive it mounts, so the first time
+you cannot reach it. Copy it to your home directory once —
+
+```sh
+cp /mnt/d/wsl-mount.sh ~/wsl-mount.sh
+```
+
+— and after that `source ~/wsl-mount.sh` works from wherever you happen to
+be, including before the drive is mounted.
+
 What it does beyond `git pull`:
 
 * **Leaves the operating system's own files alone.** macOS, Windows and
@@ -201,7 +229,8 @@ Change the hotspot name and password, or join your home wifi instead, in
 Go to **Admin**.
 
 **Rotations around the tree** is the only number you really have to get
-right: count how many times the strip goes round. The board shares the
+right: count how many times the strip goes round. It starts at **6**, which
+is about what a 300-light reel gives you on a normal indoor tree. The board shares the
 pixels out between those loops, giving the lower loops more pixels than the
 higher ones, because the tree is a cone — **Top width** sets how much
 narrower the top is. The little bar chart shows the resulting loop lengths.
@@ -283,12 +312,15 @@ line afterwards.
 
 ## What you can do with it
 
+The tabs are in the order you reach for them: **Patterns** opens first,
+because that is what the tree does when nobody is playing with it.
+
 | Tab | What it does |
 | --- | --- |
-| **Play** | Snake, Rings, Dodge, Simon |
+| **Patterns** | Pick and tune the idle show |
 | **Draw** | Paint light by light, on the tree unwrapped |
 | **Photo** | Put a picture on the tree |
-| **Patterns** | Pick and tune the idle show |
+| **Play** | Snake, Dodge, Simon |
 | **Admin** | Shape, calibration, hardware, wifi |
 
 The tree drawing at the top of the page is live: while you are playing it
@@ -310,8 +342,8 @@ Three difficulties, picked on the Play tab:
 
 | | Top and bottom | Your own tail | Speed |
 | --- | --- | --- | --- |
-| **Gentle** | wrap round | you can cross it | slow |
-| **Normal** (default) | wrap round | ends the game | medium |
+| **Gentle** (default) | wrap round | you can cross it | slow |
+| **Normal** | wrap round | ends the game | medium |
 | **Hard** | are walls | ends the game | quick |
 
 So out of the box there are no walls at all — run off the top of the tree
@@ -320,11 +352,6 @@ the board's own Snake (the one the buttons play) uses the same rules.
 
 You can also swipe on the tree picture instead of using the pad, and use the
 arrow keys on a laptop.
-
-### Rings
-
-Tetris on a cylinder. Blocks fall down the tree and wrap around it; fill a
-complete ring and it clears. **▲** rotates, **▼** drops.
 
 ### Drawing
 
@@ -434,6 +461,7 @@ tree will not show.
 | `boot.py` | Makes the flash writable when no computer is attached |
 | `update.sh` | Updates the drive from GitHub |
 | `update.bat` | The same, for Windows: finds Git Bash and runs `update.sh` |
+| `wsl-mount.sh` | Mounts the drive into WSL and drops you into it (`source` it) |
 | `.gitignore` | Keeps the operating system's files out of git |
 | `.gitattributes` | LF line endings everywhere; marks the binaries as binary |
 | `tools/simulator.py` | Runs the whole web app on a laptop, no hardware |
