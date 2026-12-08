@@ -485,6 +485,21 @@ raw setup, to spread the whole strip over the tree.
 `tools/test_strip.js` guards the other half of this: that the page never
 lights a pixel the board is going to blank.
 
+The other way to land here is a frame the board will not take. The page
+sends the whole tree as one POST — 1800 bytes on a 600-light tree, which a
+phone puts on the wire as several TCP segments. The board's HTTP server
+runs a quarter-second socket timeout so that a phone which opens a
+connection and then stalls cannot freeze the tree, and the stock read loop
+treats *any* timeout as the end of the body — so an ordinary quarter-second
+gap mid-frame truncated it, the board rejected it as a bad frame, and since
+`fetch` does not throw on a 400 the page went on animating its own preview
+while the tree ran its idle show. Both halves are fixed: the board waits
+through a quiet moment for the rest of the body, and keeps the old picture
+rather than blanking what a short frame did not mention; and the page now
+reads the reply, so when frames are being refused the line under the
+preview says **“the tree is not taking frames”** rather than nothing at
+all.
+
 ### Developing without the tree
 
 ```sh

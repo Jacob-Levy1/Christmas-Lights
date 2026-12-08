@@ -383,6 +383,43 @@ def portal_fallback(request):
 class TreeServer(Server):
     """The HTTP server, plus a last resort that leads back to the tree."""
 
+    #: How long to keep waiting for the rest of a request body.  See
+    #: ``_receive_body_bytes`` below for why this exists at all.
+    BODY_DEADLINE = 2.0
+
+    def _receive_body_bytes(self, sock, received_body_bytes, content_length):
+        """Read the whole body, even if it arrives in fits and starts.
+
+        The stock version gives up on the first socket timeout, which is
+        fine with its own one-second timeout but not with ours.  We run a
+        quarter-second timeout so that a phone which opens a connection and
+        then stalls cannot freeze the tree -- but a frame for a 600-light
+        tree is 1800 bytes, which a phone sends in several TCP segments, and
+        a quarter-second gap between two of them is an ordinary thing on
+        wifi.  The stock loop treats that gap as the end of the body and
+        hands back a truncated frame, which ``/api/frame`` then rejects.
+        The phone's own preview carries on animating regardless, so the tree
+        sits there running its idle show while the page looks perfectly
+        healthy -- exactly the sort of disagreement that is miserable to
+        diagnose.
+
+        So: a timeout is a quiet moment, and we keep waiting through it.
+        Only the phone actually hanging up (a zero-length read) or the
+        deadline ends it.
+        """
+        deadline = time.monotonic() + self.BODY_DEADLINE
+        while len(received_body_bytes) < content_length:
+            if time.monotonic() > deadline:
+                break
+            try:
+                length = sock.recv_into(self._buffer, len(self._buffer))
+            except Exception:
+                continue          # a quiet moment, not the end of the body
+            if not length:
+                break             # the phone hung up
+            received_body_bytes += self._buffer[:length]
+        return received_body_bytes[:content_length]
+
     def _find_handler(self, method, path):
         handler = Server._find_handler(self, method, path)
         if handler is not None:
@@ -970,13 +1007,20 @@ def route_frame(request: Request):
 
     count = min(geo.n, len(data) // 3)
     if count == 0:
-        return JSONResponse(request, {"error": "bad frame"}, status=(400, "Bad Request"))
+        return JSONResponse(request, {"error": "bad frame", "pixels": 0},
+                            status=(400, "Bad Request"))
 
     for i in range(count):
         at = i * 3
         frame[i] = (data[at], data[at + 1], data[at + 2])
-    for i in range(count, geo.n):
-        frame[i] = (0, 0, 0)
+    # A complete frame says what the whole tree should look like, so anything
+    # it does not mention is off.  A short one is a frame that lost its tail
+    # on the way -- blanking the rest would flash the top of the tree dark on
+    # every stutter, so what is already there stays until a full frame says
+    # otherwise.
+    if count == geo.n:
+        for i in range(count, geo.n):
+            frame[i] = (0, 0, 0)
 
     if onboard_game is not None:
         stop_onboard_game()
@@ -990,7 +1034,9 @@ def route_frame(request: Request):
     # every extra request is time the strip spends not being updated.
     presses = [label for when, label in input_queue if last_frame_at - when < INPUT_TTL]
     del input_queue[:]
-    return JSONResponse(request, {"presses": presses})
+    # ``pixels`` lets the page tell a frame that landed whole from one that
+    # arrived short, which is otherwise invisible from the other end.
+    return JSONResponse(request, {"presses": presses, "pixels": count})
 
 
 @server.route("/api/mode", POST)

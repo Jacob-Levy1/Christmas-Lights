@@ -38,6 +38,7 @@ const App = {
   buttonsWired: false,
   polling: false,
   live: false,
+  frameFails: 0,   // frames in a row the board would not take
   tab: 'idle',
 
   /* ───────────────────────── boot ───────────────────────── */
@@ -275,17 +276,38 @@ const App = {
         headers: { 'Content-Type': 'application/octet-stream' },
         body: this.frame,
       });
+      // A rejected frame is not a thrown error -- fetch is perfectly happy
+      // with a 400 -- so it has to be checked by hand.  Without this the
+      // page carries on animating its own preview while the tree does
+      // something else entirely, and nothing on screen says so.
+      let data = null;
+      try { data = await res.json(); } catch (err) { /* older board, or no body */ }
+
+      if (!res.ok) {
+        this.frameFails += 1;
+        if (this.frameFails >= 3) {
+          this.setStatus('the tree is not taking frames (' + res.status + ')', 'bad');
+        }
+      } else if (data && typeof data.pixels === 'number' && data.pixels < this.n) {
+        // It landed, but short: the board kept the rest of the old picture.
+        this.frameFails += 1;
+        if (this.frameFails >= 3) {
+          this.setStatus('only ' + data.pixels + ' of ' + this.n + ' lights are arriving', 'bad');
+        }
+      } else {
+        if (this.frameFails >= 3) this.setStatus();
+        this.frameFails = 0;
+      }
+
       // The board hands back any button presses on the same round trip, so
       // a controller costs us no extra requests while we are driving.
-      if (this.buttonsWired) {
-        try {
-          const data = await res.json();
-          for (const press of data.presses || []) {
-            Games.input(press === 'select' ? 'action' : press);
-          }
-        } catch (err) { /* older board, or no body */ }
+      if (this.buttonsWired && data) {
+        for (const press of data.presses || []) {
+          Games.input(press === 'select' ? 'action' : press);
+        }
       }
     } catch (err) {
+      this.frameFails += 1;
       this.setStatus('lost the tree — reconnecting', 'bad');
     }
     this.inflight = false;

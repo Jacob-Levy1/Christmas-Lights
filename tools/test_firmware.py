@@ -188,16 +188,65 @@ def main():
     call("POST", "/api/frame", ("ff0000" * 300).encode())
     check("hex frame accepted", firmware.pixels.buffer[0] == (255, 0, 0), firmware.pixels.buffer[0])
 
-    # short frames pad with black instead of crashing
-    call("POST", "/api/frame", bytes([1, 2, 3] * 10))
+    # A short frame is a frame that lost its tail on the way, not an
+    # instruction to turn the rest of the tree off.  Blanking what it does
+    # not mention would flash the top of the tree dark on every stutter, so
+    # the rest of the picture stays put and the reply says how much landed.
+    call("POST", "/api/frame", bytes([9, 9, 9] * firmware.geo.n))
+    short = call("POST", "/api/frame", bytes([1, 2, 3] * 10))
     check(
-        "short frame padded",
-        firmware.pixels.buffer[9] == (1, 2, 3) and firmware.pixels.buffer[10] == (0, 0, 0),
+        "a short frame keeps the rest of the picture",
+        firmware.pixels.buffer[9] == (1, 2, 3) and firmware.pixels.buffer[10] == (9, 9, 9),
         "%s / %s" % (firmware.pixels.buffer[9], firmware.pixels.buffer[10]),
     )
+    check("and says how much of it arrived", short.data.get("pixels") == 10,
+          short.data.get("pixels"))
+    full = call("POST", "/api/frame", bytes([4, 5, 6] * firmware.geo.n))
+    check("a whole frame still reports the whole tree",
+          full.data.get("pixels") == firmware.geo.n, full.data.get("pixels"))
 
     check("empty frame rejected", call("POST", "/api/frame", b"").status[0] == 400)
     check("garbage body rejected", call("POST", "/api/frame", b"not hex at all").status[0] == 400)
+
+    # --- a body that arrives in pieces ---
+    #
+    # The regression this guards: the stock server gives up on the first
+    # socket timeout, and ours runs a quarter-second one so a stalled phone
+    # cannot freeze the tree.  A 600-light frame is 1800 bytes, which a
+    # phone sends in several TCP segments, and a quarter-second gap between
+    # two of them is ordinary on wifi -- so the body came back truncated,
+    # /api/frame rejected it, and because fetch does not throw on a 400 the
+    # page happily animated its own preview while the tree ran its idle
+    # show.  A quiet moment has to be waited through.
+    class PiecemealSocket:
+        """A socket that dawdles: None means "timed out, still coming"."""
+
+        def __init__(self, pieces):
+            self.pieces = list(pieces)
+            self.reads = 0
+
+        def recv_into(self, buffer, length):
+            self.reads += 1
+            if not self.pieces:
+                raise OSError("timed out")
+            piece = self.pieces.pop(0)
+            if piece is None:
+                raise OSError("timed out")
+            buffer[: len(piece)] = piece
+            return len(piece)
+
+    body = bytes(range(60)) * 30                      # 1800 bytes, as a 600-light frame
+    pieces = [body[i:i + 400] for i in range(0, len(body), 400)]
+    dawdling = PiecemealSocket([pieces[0], None, pieces[1], None, None, *pieces[2:]])
+    got = firmware.server._receive_body_bytes(dawdling, b"", len(body))
+    check("a body split across pauses still arrives whole", got == body,
+          "%d of %d bytes in %d reads" % (len(got), len(body), dawdling.reads))
+
+    hung_up = PiecemealSocket([pieces[0], b""])
+    got = firmware.server._receive_body_bytes(hung_up, b"", len(body))
+    check("but a phone that hangs up does not hold the tree up",
+          len(got) == len(pieces[0]) and hung_up.reads == 2,
+          "%d bytes in %d reads" % (len(got), hung_up.reads))
 
     # live mode times out back to the idle show
     firmware.step(firmware.last_frame_at + firmware.LIVE_TIMEOUT + 1)

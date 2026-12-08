@@ -226,8 +226,20 @@ class FakeServer:
     def __init__(self, pool, root_path=None, debug=False):
         self.routes = {}
         self.root_path = root_path
-        self.request_buffer_size = 1024
+        self._buffer = bytearray(1024)
         self.socket_timeout = 1
+
+    # The real server keeps the read buffer behind this property, and code.py
+    # reads into it when it takes over the body loop.  A plain attribute here
+    # would leave the stub without a ``_buffer`` at all, so the simulator and
+    # the tests would take a different path from the board.
+    @property
+    def request_buffer_size(self):
+        return len(self._buffer)
+
+    @request_buffer_size.setter
+    def request_buffer_size(self, value):
+        self._buffer = bytearray(value)
 
     def route(self, path, method="GET", **kwargs):
         def decorate(func):

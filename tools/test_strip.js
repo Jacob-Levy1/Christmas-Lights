@@ -345,6 +345,47 @@ const GEOMETRIES = [
   check('the strip shows the drawing byte for byte', drawn === 0, drawn + ' bytes differ');
 
   // ---- the photo preview is the lights themselves ----
+  // ---- a frame the board will not take ----
+  //
+  // The page renders its own preview, so a rejected frame is invisible from
+  // the sofa: the tree carries on with its idle show while the picture on
+  // screen animates away quite happily.  fetch does not throw on a 400, so
+  // this has to be checked by hand -- and said out loud.
+  console.log('\n-- a frame the board will not take --');
+  const refused = await page.evaluate(async () => {
+    const real = window.fetch;
+    window.fetch = (url, opts) =>
+      (String(url).includes('/api/frame') && opts && opts.method === 'POST')
+        ? Promise.resolve(new Response(JSON.stringify({ error: 'bad frame', pixels: 0 }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } }))
+        : real(url, opts);
+    Paint.startDraw();
+    for (let i = 0; i < 4; i++) { App.dirty = true; await App.send(); }
+    const said = document.getElementById('status').textContent;
+    window.fetch = real;
+    App.stopActivity();
+    return said;
+  });
+  check('the page says when the board refuses a frame',
+    /not taking frames/.test(refused), refused);
+
+  // ...and the same when the frame lands but arrives short.
+  const partial = await page.evaluate(async () => {
+    const real = window.fetch;
+    window.fetch = (url, opts) =>
+      (String(url).includes('/api/frame') && opts && opts.method === 'POST')
+        ? Promise.resolve(new Response(JSON.stringify({ presses: [], pixels: 7 }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        : real(url, opts);
+    Paint.startDraw();
+    for (let i = 0; i < 4; i++) { App.dirty = true; await App.send(); }
+    const said = document.getElementById('status').textContent;
+    window.fetch = real;
+    App.stopActivity();
+    return said;
+  });
+  check('and when only part of it arrives', /7 of \d+ lights are arriving/.test(partial), partial);
+
   console.log('\n-- the photo grid --');
   await page.click('#tabs button[data-tab="photo"]');
   await sleep(400);
