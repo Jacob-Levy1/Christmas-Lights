@@ -57,6 +57,40 @@ git rev-parse --git-dir >/dev/null 2>&1 || die "$REPO is not a git repository."
 
 say "Tree drive: $REPO"
 
+# ------------------------------------------------- can the drive be written ---
+# Git writes .git/FETCH_HEAD before it writes anything else, so a drive that
+# is read-only to this machine fails at the fetch -- and a fetch that fails
+# looks for all the world like a network problem.  Check it plainly first,
+# and say what is actually wrong, because the cause is never GitHub.
+probe_write() {
+    probe="$1/.tree-write-probe.$$"
+    # The redirection failure is reported by the shell itself, so the
+    # whole thing has to go in a subshell to keep it quiet.
+    if ( : > "$probe" ) 2>/dev/null; then
+        rm -f "$probe"
+        return 0
+    fi
+    return 1
+}
+
+if ! probe_write "$REPO" || ! probe_write "$(git rev-parse --git-dir)"; then
+    die "The drive is read-only from here, so nothing can be written to it.
+
+   This is not a problem with GitHub or with the update.  The usual causes:
+
+   * CircuitPython still has the flash.  If the tree was running on a
+     battery or a charger and you plugged it into the computer without
+     resetting it, the board keeps the filesystem and the computer only
+     gets to read it.  Press RESET on the Pico, or unplug it and plug it
+     in again, then run this again.
+
+   * In WSL, the drive is mounted by root.  Mount it as yourself:
+         sudo mount -t drvfs D: /mnt/d -o metadata,uid=\$(id -u),gid=\$(id -g)
+     or, once you are on the drive:  source wsl-mount.sh
+
+   * The volume is write-protected by the operating system."
+fi
+
 # --------------------------------------- let the operating system have its
 # own files back.  macOS, Windows and Linux all leave bookkeeping on a
 # removable volume, and some of it -- System Volume Information above all --
@@ -118,7 +152,25 @@ fi
 
 # -------------------------------------------------------------- fetch ---
 step "Fetching"
-git fetch --quiet origin "$BRANCH" || die "Could not reach GitHub. Is this machine online?"
+# Keep git's own words: "could not reach GitHub" is a guess, and it was the
+# wrong guess often enough to be worth not making.
+if ! fetch_said="$(git fetch --quiet origin "$BRANCH" 2>&1)"; then
+    case "$fetch_said" in
+        *"Permission denied"*|*"Read-only file system"*|*"cannot open"*)
+            die "The drive went read-only part way through the fetch:
+
+$fetch_said
+
+   Not a network problem.  See the causes listed above -- a RESET on the
+   Pico, or a WSL mount owned by root, covers almost every case."
+            ;;
+        *)
+            die "Could not reach GitHub.  Is this machine online?
+
+$fetch_said"
+            ;;
+    esac
+fi
 
 before="$(git rev-parse HEAD)"
 target="$(git rev-parse "origin/$BRANCH")"

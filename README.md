@@ -102,10 +102,40 @@ What it does beyond `git pull`:
 * **Checks what landed**, and warns if `src/` is newer than the built page.
 * **Survives replacing itself**, which it does on most runs, by working
   from a copy taken before anything is fetched.
+* **Says when the drive is read-only**, rather than blaming the network.
+  Git writes `.git/FETCH_HEAD` before anything else, so a drive this
+  machine cannot write to fails at the fetch — which looks exactly like
+  being offline. See below.
 
 `bash tools/test_update.sh` exercises all of that against a pretend drive,
 starting from a clone old enough to still track the operating system's
 files.
+
+### “Could not reach GitHub” when you are plainly online
+
+If the update stops at **Fetching** with `Permission denied`, the drive is
+read-only to you and GitHub never came into it. Two causes between them
+cover almost every case:
+
+**CircuitPython still has the flash.** The board and the computer cannot
+both write to it, so whoever has it at boot keeps it. `boot.py` hands it to
+the computer when it sees a USB host, but that decision is made *at boot* —
+so a tree that was running on a battery or a charger and then got plugged
+into the computer without being reset still holds the filesystem, and the
+computer only gets to read it. Press **RESET** on the Pico, or unplug it
+and plug it in again, and run the update again.
+
+**In WSL, the drive is mounted by root.** Mount it as yourself instead:
+
+```sh
+sudo mount -t drvfs D: /mnt/d -o metadata,uid=$(id -u),gid=$(id -g)
+```
+
+or, once you are on the drive, `source wsl-mount.sh`, which passes those
+options for you.
+
+The third possibility is simply that the volume is write-protected by the
+operating system, which the script also says.
 
 ### The drive's own files
 
