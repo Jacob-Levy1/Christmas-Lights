@@ -11,6 +11,7 @@ pixel writes, or config changes that fail to resize a buffer.
 
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,7 +89,8 @@ def main():
     check("a guest cannot reshape the tree",
           call("POST", "/api/config", {"turns": 20}).status[0] == 401,
           call("POST", "/api/config", {"turns": 20}).status)
-    check("and the tree is unchanged", firmware.geo.turns == 12, firmware.geo.turns)
+    check("and the tree is unchanged",
+          firmware.geo.turns == tree_module.DEFAULTS["turns"], firmware.geo.turns)
     check("a guest cannot run the test patterns",
           call("POST", "/api/test", {"kind": "front_line"}).status[0] == 401)
     check("a guest cannot restart the board",
@@ -186,16 +188,65 @@ def main():
     call("POST", "/api/frame", ("ff0000" * 300).encode())
     check("hex frame accepted", firmware.pixels.buffer[0] == (255, 0, 0), firmware.pixels.buffer[0])
 
-    # short frames pad with black instead of crashing
-    call("POST", "/api/frame", bytes([1, 2, 3] * 10))
+    # A short frame is a frame that lost its tail on the way, not an
+    # instruction to turn the rest of the tree off.  Blanking what it does
+    # not mention would flash the top of the tree dark on every stutter, so
+    # the rest of the picture stays put and the reply says how much landed.
+    call("POST", "/api/frame", bytes([9, 9, 9] * firmware.geo.n))
+    short = call("POST", "/api/frame", bytes([1, 2, 3] * 10))
     check(
-        "short frame padded",
-        firmware.pixels.buffer[9] == (1, 2, 3) and firmware.pixels.buffer[10] == (0, 0, 0),
+        "a short frame keeps the rest of the picture",
+        firmware.pixels.buffer[9] == (1, 2, 3) and firmware.pixels.buffer[10] == (9, 9, 9),
         "%s / %s" % (firmware.pixels.buffer[9], firmware.pixels.buffer[10]),
     )
+    check("and says how much of it arrived", short.data.get("pixels") == 10,
+          short.data.get("pixels"))
+    full = call("POST", "/api/frame", bytes([4, 5, 6] * firmware.geo.n))
+    check("a whole frame still reports the whole tree",
+          full.data.get("pixels") == firmware.geo.n, full.data.get("pixels"))
 
     check("empty frame rejected", call("POST", "/api/frame", b"").status[0] == 400)
     check("garbage body rejected", call("POST", "/api/frame", b"not hex at all").status[0] == 400)
+
+    # --- a body that arrives in pieces ---
+    #
+    # The regression this guards: the stock server gives up on the first
+    # socket timeout, and ours runs a quarter-second one so a stalled phone
+    # cannot freeze the tree.  A 600-light frame is 1800 bytes, which a
+    # phone sends in several TCP segments, and a quarter-second gap between
+    # two of them is ordinary on wifi -- so the body came back truncated,
+    # /api/frame rejected it, and because fetch does not throw on a 400 the
+    # page happily animated its own preview while the tree ran its idle
+    # show.  A quiet moment has to be waited through.
+    class PiecemealSocket:
+        """A socket that dawdles: None means "timed out, still coming"."""
+
+        def __init__(self, pieces):
+            self.pieces = list(pieces)
+            self.reads = 0
+
+        def recv_into(self, buffer, length):
+            self.reads += 1
+            if not self.pieces:
+                raise OSError("timed out")
+            piece = self.pieces.pop(0)
+            if piece is None:
+                raise OSError("timed out")
+            buffer[: len(piece)] = piece
+            return len(piece)
+
+    body = bytes(range(60)) * 30                      # 1800 bytes, as a 600-light frame
+    pieces = [body[i:i + 400] for i in range(0, len(body), 400)]
+    dawdling = PiecemealSocket([pieces[0], None, pieces[1], None, None, *pieces[2:]])
+    got = firmware.server._receive_body_bytes(dawdling, b"", len(body))
+    check("a body split across pauses still arrives whole", got == body,
+          "%d of %d bytes in %d reads" % (len(got), len(body), dawdling.reads))
+
+    hung_up = PiecemealSocket([pieces[0], b""])
+    got = firmware.server._receive_body_bytes(hung_up, b"", len(body))
+    check("but a phone that hangs up does not hold the tree up",
+          len(got) == len(pieces[0]) and hung_up.reads == 2,
+          "%d bytes in %d reads" % (len(got), hung_up.reads))
 
     # live mode times out back to the idle show
     firmware.step(firmware.last_frame_at + firmware.LIVE_TIMEOUT + 1)
@@ -751,9 +802,65 @@ def main():
             "wraps=%s self-kills=%s" % (survived_top, bit_itself),
         )
 
+    # An unknown level falls back to whatever the default is, rather than to a
+    # name written out here that can drift from tree.py.
     check("difficulty is rejected if unknown",
-          call("POST", "/api/config", {"snake_difficulty": "sideways"}).data["config"]["snake_difficulty"] == "normal")
+          call("POST", "/api/config", {"snake_difficulty": "sideways"})
+          .data["config"]["snake_difficulty"] == tree_module.DEFAULTS["snake_difficulty"])
     call("POST", "/api/config", {"snake_difficulty": "normal"})
+
+    # Snake's rules live twice: in tree.py for the board's own game, and in
+    # src/games.js for the one your phone plays.  They have to agree, or the
+    # same difficulty feels different depending on who is driving -- so read
+    # the browser's copy and compare it with ours.
+    games_js = open(os.path.join(ROOT, "src", "games.js")).read()
+    rules_js = games_js.split("const SNAKE_RULES", 1)[1].split("};", 1)[0]
+    web_rules = {}
+    for line in rules_js.splitlines():
+        line = line.strip()
+        if ":" not in line or "{" not in line:
+            continue
+        level, body = line.split(":", 1)
+        fields = {}
+        for part in body.strip().strip("{},").split(","):
+            if ":" in part:
+                key, value = part.split(":", 1)
+                fields[key.strip()] = value.strip()
+        if fields:
+            web_rules[level.strip()] = fields
+
+    check("the browser knows the same difficulties",
+          set(web_rules) == set(tree_module.SNAKE_DIFFICULTIES), sorted(web_rules))
+
+    for level, ours in sorted(tree_module.SNAKE_DIFFICULTIES.items()):
+        theirs = web_rules.get(level, {})
+        # tree.py counts seconds, games.js counts milliseconds.
+        same = (
+            theirs.get("wrap") == ("true" if ours["wrap"] else "false")
+            and theirs.get("selfCollide") == ("true" if ours["self_collide"] else "false")
+            and abs(int(theirs.get("start", -1)) / 1000.0 - ours["start"]) < 1e-9
+            and abs(int(theirs.get("fastest", -1)) / 1000.0 - ours["fastest"]) < 1e-9
+            and abs(int(theirs.get("step", -1)) / 1000.0 - ours["step"]) < 1e-9
+        )
+        check("board and browser agree on %s" % level, same,
+              "board=%s browser=%s" % (ours, theirs))
+
+    # The picker on the Play tab and the catalogue it dispatches to are two
+    # more lists that have to match.
+    html = open(os.path.join(ROOT, "src", "index.html")).read()
+    picker = html.split('id="gamePicker"', 1)[1].split("</div>", 1)[0]
+    offered = re.findall(r'data-game="([^"]+)"', picker)
+    catalogue = games_js.split("catalogue: {", 1)[1]
+    missing = [g for g in offered
+               if not re.search(r"\b%s:\s*\{" % re.escape(g), catalogue)]
+    check("every game on the picker exists", offered and not missing,
+          "picker=%s missing=%s" % (offered, missing))
+
+    # "Slow fun and easy": a six-loop tree gives you six rows, so a fast
+    # snake is unplayable rather than hard.
+    check("snake starts slow enough for a short tree",
+          all(v["start"] >= 0.3 for v in tree_module.SNAKE_DIFFICULTIES.values()),
+          {l: v["start"] for l, v in tree_module.SNAKE_DIFFICULTIES.items()})
 
     # the board's game picks the setting up when it starts
     firmware.mode = "idle"

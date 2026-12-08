@@ -142,14 +142,9 @@ const Games = {
       hint: '▲ and ▼ jump a whole layer. ◀ and ▶ snake round the tree — pass the front and you climb to the next layer, exactly the way the strip does.',
       make: () => makeSnake(),
     },
-    tetris: {
-      title: '🧱 Rings',
-      hint: 'Blocks fall down the tree and wrap around it. Fill a complete ring and it clears. ▲ rotates, ▼ drops.',
-      make: () => makeRings(),
-    },
     dodger: {
       title: '☄️ Dodge',
-      hint: 'You are the blue light on the bottom ring. Slide round the tree to dodge the falling baubles.',
+      hint: 'You are the blue light on the bottom ring. Slide round the tree with ◀ and ▶ to dodge the baubles falling down it.',
       make: () => makeDodger(),
     },
     simon: {
@@ -164,9 +159,9 @@ const Games = {
 /* How forgiving each difficulty is.  Kept in step with SNAKE_DIFFICULTIES
  * in tree.py, which the board's own Snake uses. */
 const SNAKE_RULES = {
-  gentle: { wrap: true, selfCollide: false, start: 420, fastest: 180, step: 10 },
-  normal: { wrap: true, selfCollide: true, start: 320, fastest: 110, step: 12 },
-  hard: { wrap: false, selfCollide: true, start: 240, fastest: 80, step: 14 },
+  gentle: { wrap: true, selfCollide: false, start: 560, fastest: 300, step: 8 },
+  normal: { wrap: true, selfCollide: true, start: 420, fastest: 200, step: 10 },
+  hard: { wrap: false, selfCollide: true, start: 300, fastest: 130, step: 12 },
 };
 
 function makeSnake() {
@@ -305,130 +300,6 @@ function makeSnake() {
   };
 }
 
-/* ───────────────────────── Rings (Tetris) ───────────────────────── */
-const RING_PIECES = [
-  { cells: [[0, 0], [1, 0], [2, 0], [3, 0]], color: [0, 220, 220] },
-  { cells: [[0, 0], [1, 0], [0, 1], [1, 1]], color: [240, 220, 0] },
-  { cells: [[0, 0], [1, 0], [2, 0], [1, 1]], color: [190, 0, 220] },
-  { cells: [[0, 0], [1, 0], [1, 1], [2, 1]], color: [0, 230, 60] },
-  { cells: [[1, 0], [2, 0], [0, 1], [1, 1]], color: [230, 30, 30] },
-  { cells: [[0, 0], [1, 0], [2, 0], [2, 1]], color: [255, 140, 0] },
-  { cells: [[0, 0], [1, 0], [2, 0], [0, 1]], color: [40, 90, 255] },
-];
-
-function makeRings() {
-  const rows = App.rows;
-  const cols = App.cols;
-  let board, piece, score, lines, interval, last, dead;
-
-  function reset() {
-    board = Array.from({ length: rows }, () => new Array(cols).fill(null));
-    score = 0;
-    lines = 0;
-    interval = 520;
-    last = 0;
-    dead = 0;
-    spawn();
-    Games.setScore('0');
-  }
-
-  function spawn() {
-    const template = RING_PIECES[Math.floor(Math.random() * RING_PIECES.length)];
-    piece = {
-      cells: template.cells.map((p) => [p[0], p[1]]),
-      color: template.color,
-      c: Math.floor(Math.random() * cols),
-      r: rows - 1,
-    };
-    if (hits(piece, piece.c, piece.r)) dead = performance.now();
-  }
-
-  function worldCells(p, c, r) {
-    return p.cells.map(([dc, dr]) => [(((c + dc) % cols) + cols) % cols, r - dr]);
-  }
-
-  function hits(p, c, r) {
-    return worldCells(p, c, r).some(([col, row]) => {
-      if (row < 0) return true;
-      if (row >= rows) return false; // still coming in from the top
-      return board[row][col] !== null;
-    });
-  }
-
-  function lock() {
-    worldCells(piece, piece.c, piece.r).forEach(([col, row]) => {
-      if (row >= 0 && row < rows) board[row][col] = piece.color;
-    });
-    let cleared = 0;
-    for (let row = 0; row < rows; row++) {
-      if (board[row].every((cell) => cell !== null)) {
-        board.splice(row, 1);
-        board.push(new Array(cols).fill(null));
-        cleared += 1;
-        row -= 1;
-      }
-    }
-    if (cleared) {
-      lines += cleared;
-      score += [0, 100, 300, 600, 1000][cleared] || 1000;
-      interval = Math.max(160, 520 - lines * 18);
-      Games.setScore(score + ' · ' + lines + ' rings');
-    }
-    spawn();
-  }
-
-  function rotate() {
-    const turned = piece.cells.map(([dc, dr]) => [dr, -dc]);
-    const minC = Math.min(...turned.map((p) => p[0]));
-    const minR = Math.min(...turned.map((p) => p[1]));
-    const normalised = turned.map(([dc, dr]) => [dc - minC, dr - minR]);
-    const candidate = { cells: normalised, color: piece.color };
-    if (!hits(candidate, piece.c, piece.r)) piece.cells = normalised;
-  }
-
-  return {
-    start: reset,
-
-    input(key) {
-      if (dead) { reset(); return; }
-      if (key === 'left' && !hits(piece, piece.c - 1, piece.r)) piece.c -= 1;
-      else if (key === 'right' && !hits(piece, piece.c + 1, piece.r)) piece.c += 1;
-      else if (key === 'up' || key === 'action') rotate();
-      else if (key === 'down') {
-        while (!hits(piece, piece.c, piece.r - 1)) piece.r -= 1;
-        lock();
-      }
-    },
-
-    tick(now) {
-      if (dead) {
-        const level = (now - dead) % 400 < 200 ? 140 : 15;
-        App.clear();
-        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) App.setCell(r, c, level, 0, 0);
-        if (now - dead > 2000) reset();
-        return;
-      }
-
-      if (now - last >= interval) {
-        last = now;
-        if (hits(piece, piece.c, piece.r - 1)) lock();
-        else piece.r -= 1;
-      }
-
-      App.clear();
-      for (let row = 0; row < rows; row++) {
-        for (let col = 0; col < cols; col++) {
-          const color = board[row][col];
-          if (color) App.setCell(row, col, color[0] >> 1, color[1] >> 1, color[2] >> 1);
-        }
-      }
-      worldCells(piece, piece.c, piece.r).forEach(([col, row]) => {
-        if (row >= 0 && row < rows) App.setCell(row, col, piece.color[0], piece.color[1], piece.color[2]);
-      });
-    },
-  };
-}
-
 /* ───────────────────────────── Dodge ───────────────────────────── */
 function makeDodger() {
   const rows = App.rows;
@@ -439,8 +310,10 @@ function makeDodger() {
     player = 0;
     falling = [];
     score = 0;
-    interval = 260;
-    spawnEvery = 3;
+    // A bauble only gets `rows` steps from the top of the tree to you, and
+    // a six-loop tree is six steps.  Slow enough that you can see it come.
+    interval = 760;
+    spawnEvery = 4;
     last = 0;
     dead = 0;
     Games.setScore('0');
@@ -469,7 +342,8 @@ function makeDodger() {
         last = now;
         score += 1;
         Games.setScore(String(score));
-        interval = Math.max(90, 260 - score * 1.2);
+        // Creeps up, but never past something you can still react to.
+        interval = Math.max(340, 760 - score * 6);
 
         for (const bauble of falling) bauble.r -= 1;
         for (const bauble of falling) {
@@ -478,7 +352,9 @@ function makeDodger() {
         falling = falling.filter((bauble) => bauble.r > 0);
 
         if (score % spawnEvery === 0) {
-          const count = 1 + Math.floor(Math.random() * Math.max(1, Math.floor(cols / 7)));
+          // One at a time to begin with; a second only once you are going
+          // well, and never more than that.
+          const count = score > 30 && Math.random() < 0.4 ? 2 : 1;
           for (let k = 0; k < count; k++) {
             falling.push({ r: rows - 1, c: Math.floor(Math.random() * cols), hue: Math.random() });
           }
@@ -571,13 +447,13 @@ function makeSimon() {
       }
 
       if (phase === 'show') {
-        if (!showUntil) showUntil = now + 520;
+        if (!showUntil) showUntil = now + 700;
         const remaining = showUntil - now;
-        if (remaining > 160) {
+        if (remaining > 220) {
           paintQuadrant(sequence[showIndex], 1);
         } else if (remaining <= 0) {
           showIndex += 1;
-          showUntil = showIndex < sequence.length ? now + 520 : 0;
+          showUntil = showIndex < sequence.length ? now + 700 : 0;
           if (showIndex >= sequence.length) phase = 'input';
         }
         return;

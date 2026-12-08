@@ -143,7 +143,9 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border: 0; bord
 
 /* ---------- play tab ---------- */
 .games { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.games.three { grid-template-columns: repeat(3, 1fr); }
 .games button { padding: 12px 2px; font-size: 12px; }
+.games.three button { padding: 16px 4px; font-size: 14px; }
 .scorebar {
   display: flex; justify-content: space-between; align-items: baseline;
   margin-top: 14px; font-weight: 700;
