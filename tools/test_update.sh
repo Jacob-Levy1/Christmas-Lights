@@ -278,9 +278,17 @@ if command -v setpriv >/dev/null 2>&1 && [ "$(id -u)" = "0" ]; then
         *) printf 'PASS %s\n' "and the network is not blamed for it" ;;
     esac
 
+    # The cure has to be the one that works on this hardware: a Pico has no
+    # reset button, and the strip's own 5 V supply can keep the board alive
+    # with the USB lead out, so "unplug it" alone is not enough.
     case "$said" in
-        *RESET*) printf 'PASS %s\n' "and it says what to actually do" ;;
-        *) printf 'FAIL %s\n' "and it says what to actually do"; FAILED=$((FAILED + 1)) ;;
+        *"into the computer first"*)
+            printf 'PASS %s\n' "and it says what actually works" ;;
+        *) printf 'FAIL %s\n' "and it says what actually works"; FAILED=$((FAILED + 1)) ;;
+    esac
+    case "$said" in
+        *"reset button"*) printf 'PASS %s\n' "and does not invent a reset button" ;;
+        *) printf 'FAIL %s\n' "and does not invent a reset button"; FAILED=$((FAILED + 1)) ;;
     esac
 
     chmod -R u+w "$WORK/readonly"

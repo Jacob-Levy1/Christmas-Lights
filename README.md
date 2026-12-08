@@ -128,9 +128,16 @@ cover almost every case:
 both write to it, so whoever has it at boot keeps it. `boot.py` hands it to
 the computer when it sees a USB host, but that decision is made *at boot* —
 so a tree that was running on a battery or a charger and then got plugged
-into the computer without being reset still holds the filesystem, and the
-computer only gets to read it. Press **RESET** on the Pico, or unplug it
-and plug it in again, and run the update again.
+into the computer afterwards still holds the filesystem, and the computer
+only gets to read it.
+
+The cure is to make it boot again with the computer attached, and that is
+fiddlier than it sounds. **A Pico has no reset button** — only BOOTSEL —
+and pulling the USB lead may not power it down either, because the strip
+runs from its own 5 V supply with its ground tied to the Pico's, which can
+keep the board alive on its own. So take *both* away: USB out, strip supply
+off, wait for the lights to die, then plug the USB into the computer first,
+before any other power. The drive should now be writable.
 
 **In WSL, the drive is mounted by root.** Mount it as yourself instead:
 
