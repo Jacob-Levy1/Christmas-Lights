@@ -193,6 +193,63 @@ for doc in *.docx; do
 done
 
 # --------------------------------------------------------------------------
+# The from-scratch bootstrap in the README
+#
+# Taken out of README.md and run, rather than copied here, so the two
+# cannot drift: a command in a README that nobody runs stops being true.
+# The mount is the one part that cannot be exercised -- there is no D: and
+# no drvfs here -- so that line alone is swapped for `true`.
+# --------------------------------------------------------------------------
+BOOTSTRAP="$(awk '/^<!-- bootstrap:/{found=1; next} found && /^```sh$/{inblock=1; next} inblock && /^```$/{exit} inblock' "$ROOT/README.md")"
+
+if [ -z "$BOOTSTRAP" ]; then
+    printf 'FAIL %s\n' "the README still has a bootstrap command to run"
+    FAILED=$((FAILED + 1))
+else
+    printf 'PASS %s\n' "the README still has a bootstrap command to run"
+    mkdir -p "$WORK/fresh"
+    # a drive as CircuitPython and Windows leave it: never empty, which is
+    # the whole reason the command cannot simply `git clone` into it
+    printf 'Adafruit CircuitPython 10.3.1\n' > "$WORK/fresh/boot_out.txt"
+    mkdir -p "$WORK/fresh/System Volume Information"
+
+    recipe="$(printf '%s\n' "$BOOTSTRAP" \
+        | sed "s|^sudo mkdir .*|true \\\\|" \
+        | sed "s|https://github.com/Jacob-Levy1/Christmas-Lights.git|file://$WORK/origin.git|" \
+        | sed "s|/tmp/tree-clone|$WORK/tree-clone|g" \
+        | sed "s|/mnt/d|$WORK/fresh|g" \
+        | sed "s|checkout -f main|checkout -f $BRANCH|")"
+
+    bootstrap_said="$(bash -c "$recipe" 2>&1 || echo "BOOTSTRAP-FAILED")"
+    case "$bootstrap_said" in
+        *BOOTSTRAP-FAILED*)
+            printf 'FAIL %s\n' "the bootstrap command runs"
+            printf '     said: %s\n' "$(printf '%s' "$bootstrap_said" | tr '\n' ' ' | cut -c1-160)"
+            FAILED=$((FAILED + 1)) ;;
+        *) printf 'PASS %s\n' "the bootstrap command runs" ;;
+    esac
+
+    check "it puts the firmware on the drive" test -f "$WORK/fresh/code.py"
+    check "and the built page" test -f "$WORK/fresh/www/index.html.gz"
+    check "and the driver" test -f "$WORK/fresh/lib/neopixel.mpy"
+    check "and update.sh, for next time" test -f "$WORK/fresh/update.sh"
+    checkn "but not the web app's sources" test -d "$WORK/fresh/src"
+    checkn "nor the tools" test -d "$WORK/fresh/tools"
+    checkn "nor the README" test -f "$WORK/fresh/README.md"
+    check "it leaves the board's own files alone" test -f "$WORK/fresh/boot_out.txt"
+    check "and Windows'" test -d "$WORK/fresh/System Volume Information"
+
+    # The point of the exercise: a drive nobody has touched must not look
+    # edited, or update.sh refuses to run on it.
+    check "the drive is clean straight after" \
+        sh -c 'cd "$1" && [ -z "$(git status --porcelain --untracked-files=no)" ]' _ "$WORK/fresh"
+    check "and update.sh will run there" \
+        sh -c 'cd "$1" && bash update.sh --help >/dev/null' _ "$WORK/fresh"
+fi
+
+cd "$WORK/drive"
+
+# --------------------------------------------------------------------------
 # A checkout carrying a Windows worktree path
 #
 # Git for Windows can leave core.worktree = D:/ in .git/config.  No other

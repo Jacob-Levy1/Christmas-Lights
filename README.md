@@ -64,6 +64,55 @@ needed one.)
 On Windows, run that in Git Bash; it brings `update.bat` down with
 everything else, and from then on you can just double-click it.
 
+### From nothing at all
+
+After reflashing CircuitPython the drive is bare: no `update.sh` on it to
+run, and nothing to fetch with. One command, pasted into WSL, mounts the
+drive and puts the tree on it from scratch:
+
+<!-- bootstrap: tools/test_update.sh runs this very block, so keep it runnable -->
+```sh
+sudo mkdir -p /mnt/d && { mountpoint -q /mnt/d || sudo mount -t drvfs D: /mnt/d -o metadata,uid=$(id -u),gid=$(id -g); } \
+  && rm -rf /tmp/tree-clone \
+  && git clone --no-checkout --depth 1 https://github.com/Jacob-Levy1/Christmas-Lights.git /tmp/tree-clone \
+  && rm -rf /mnt/d/.git && mv /tmp/tree-clone/.git /mnt/d/ && rm -rf /tmp/tree-clone \
+  && cd /mnt/d \
+  && git config core.fileMode false \
+  && git sparse-checkout set --no-cone '/*' '!/src/' '!/tools/' '!/README.md' '!*.docx' \
+  && git checkout -f main \
+  && git status --short && echo "drive ready"
+```
+
+It leaves you standing on the drive, with a clean checkout, ready for
+`bash update.sh` from then on. Change `D:` and `/mnt/d` if your drive took
+another letter. It deletes any `.git` already on the drive — that is what
+“from scratch” means, and nothing of yours lives there.
+
+Why it is shaped that way, line by line:
+
+* **The clone goes somewhere else first.** `git clone` refuses a directory
+  that is not empty, and CIRCUITPY never is: the board writes `boot_out.txt`
+  the moment it starts, and Windows adds `System Volume Information`. So the
+  history is cloned to `/tmp`, its `.git` is moved onto the drive, and the
+  checkout happens over whatever is already sitting there.
+* **`--depth 1`** keeps the history out. The whole past of this repository
+  is about 1.4 MB of `.git`, which is four times the files themselves and
+  more than the board can spare; one commit's worth is about 400 KB.
+  Updates still work — `update.sh` fetches and resets as usual, and the
+  drive stays shallow.
+* **`sparse-checkout`** leaves off what the board has no use for: `src/`
+  (the web app's sources — the board serves only the built `www/`
+  bundle), `tools/` (the simulator and the test suites), this README, and
+  the guest card. That halves what lands on the drive, and the excluded
+  paths stay excluded through every later update.
+* **`core.fileMode false`** because FAT cannot record the executable bit,
+  so without it git reports files as modified that nobody has touched.
+
+Everything the board actually runs is still there: `code.py`, the rest of
+the firmware, `lib/`, the built page, and `update.sh` itself. If you want
+the full repository — to change the web app, or run the tests — clone it
+somewhere on your own disk and work there, not on the drive.
+
 ### From WSL
 
 Windows drives are not always mounted inside WSL, and a removable one
