@@ -193,6 +193,47 @@ for doc in *.docx; do
 done
 
 # --------------------------------------------------------------------------
+# A checkout carrying a Windows worktree path
+#
+# Git for Windows can leave core.worktree = D:/ in .git/config.  No other
+# git can chdir there, so every command on the drive fails with
+#
+#     fatal: cannot chdir to 'D:/': No such file or directory
+#
+# and update.sh, which only asked whether git succeeded, called the drive
+# "not a git repository" -- true of nothing, and no help at all.
+# --------------------------------------------------------------------------
+git clone --quiet "$WORK/origin.git" "$WORK/wintree" 2>/dev/null
+cp "$ROOT/update.sh" "$WORK/wintree/update.sh"
+git -C "$WORK/wintree" config core.worktree 'D:/'
+said="$(cd "$WORK/wintree" && bash update.sh --branch "$BRANCH" 2>&1 || true)"
+
+case "$said" in
+    *core.worktree*) printf 'PASS %s\n' "a Windows worktree path is named" ;;
+    *) printf 'FAIL %s\n' "a Windows worktree path is named"
+       printf '     said: %s\n' "$(printf '%s' "$said" | tr '\n' ' ' | cut -c1-140)"
+       FAILED=$((FAILED + 1)) ;;
+esac
+case "$said" in
+    *"cannot chdir"*) printf 'PASS %s\n' "and git's own words are kept" ;;
+    *) printf 'FAIL %s\n' "and git's own words are kept"; FAILED=$((FAILED + 1)) ;;
+esac
+case "$said" in
+    *"is not a git repository"*)
+        printf 'FAIL %s\n' "and it is not called a non-repository"
+        FAILED=$((FAILED + 1)) ;;
+    *) printf 'PASS %s\n' "and it is not called a non-repository" ;;
+esac
+
+# The cure the message gives has to be one that actually works: a plain
+# `git config --unset` cannot run, because git will not start.
+( cd "$WORK/wintree" && git --work-tree=. config --unset core.worktree ) 2>/dev/null
+check "and the cure it names works" \
+    sh -c 'cd "$1" && git rev-parse --git-dir >/dev/null' _ "$WORK/wintree"
+
+cd "$WORK/drive"
+
+# --------------------------------------------------------------------------
 # A drive that cannot be written to
 #
 # The failure this guards against, reported from a real drive:

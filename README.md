@@ -51,8 +51,15 @@ CIRCUITPY is a FAT volume and cannot record the executable bit.
 in one go:
 
 ```sh
-git fetch origin && git show origin/main:update.sh > update.sh && bash update.sh
+git fetch origin && git show origin/main:update.sh > update.sh.new \
+  && mv update.sh.new update.sh && bash update.sh
 ```
+
+(The detour through `update.sh.new` is not fussiness. A shell truncates
+the file on the right of `>` *before* running the command on the left, so
+writing straight to `update.sh` empties it the moment anything goes
+wrong — leaving you with no updater at all, at exactly the moment you
+needed one.)
 
 On Windows, run that in Git Bash; it brings `update.bat` down with
 everything else, and from then on you can just double-click it.
@@ -136,6 +143,30 @@ options for you.
 
 The third possibility is simply that the volume is write-protected by the
 operating system, which the script also says.
+
+### “cannot chdir to 'D:/'”, or “not a git repository”
+
+A checkout made by **Git for Windows** can carry a Windows worktree path
+in `.git/config`. No other git can follow it, so the same drive that works
+from Git Bash fails from WSL or Linux with:
+
+```
+fatal: cannot chdir to 'D:/': No such file or directory
+```
+
+Every git command on the drive fails that way, `update.sh` included — and
+because its check only asked whether git *succeeded*, it used to report
+the far less helpful “not a git repository”. Clear the setting:
+
+```sh
+cd /mnt/d && git --work-tree=. config --unset core.worktree
+```
+
+Nothing on the drive changes: the checkout *is* the drive, which is where
+git looks when nothing tells it otherwise. Note that a plain `git config
+--unset core.worktree` will not work — git cannot start at all until the
+setting is gone, and `--work-tree` is what lets it run long enough to
+remove it.
 
 ### The drive's own files
 
